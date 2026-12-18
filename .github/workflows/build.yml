@@ -14,17 +14,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Auto-extract latest zip archive if needed
+      - name: Force-extract Firebase-ready zip
         shell: bash
         run: |
-          if [ ! -d "KanchansCafeCustomer" ] || [ ! -d "KanchansCafeAdmin" ]; then
-            LATEST_ZIP=$(ls -1 *.zip 2>/dev/null | sort -V | tail -n 1 || true)
-            if [ -n "$LATEST_ZIP" ]; then
-              echo "Extracting $LATEST_ZIP..."
-              unzip -o "$LATEST_ZIP" -d .
-            else
-              echo "No zip archive found and project folders already checked."
-            fi
+          if [ -f "Caferajveer-firebase-ready.zip" ]; then
+            echo "Extracting Caferajveer-firebase-ready.zip..."
+            rm -rf KanchansCafeCustomer KanchansCafeAdmin KanchansCafeBackend app
+            unzip -o "Caferajveer-firebase-ready.zip" -d .
+          else
+            echo "::error::Caferajveer-firebase-ready.zip repo root me nahi mili! Pehle upload karo."
+            exit 1
           fi
 
       - name: Set up JDK 17
@@ -54,62 +53,10 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Decode google-services.json secrets (with kanchans-cafe-2c0c4 fallback)
+      - name: Verify embedded google-services.json for rajveer-7b7a2
         shell: bash
-        env:
-          GOOGLE_SERVICES_CUSTOMER_JSON: ${{ secrets.GOOGLE_SERVICES_CUSTOMER_JSON }}
-          GOOGLE_SERVICES_ADMIN_JSON: ${{ secrets.GOOGLE_SERVICES_ADMIN_JSON }}
         run: |
-          write_placeholder() {
-            local target_file="$1"
-            local package_name="$2"
-            local app_id_suffix="$3"
-            cat > "$target_file" <<EOF
-          {
-            "project_info": {
-              "project_number": "100000000000",
-              "project_id": "kanchans-cafe-2c0c4",
-              "storage_bucket": "kanchans-cafe-2c0c4.firebasestorage.app"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:100000000000:android:${app_id_suffix}",
-                  "android_client_info": {
-                    "package_name": "${package_name}"
-                  }
-                },
-                "oauth_client": [],
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyBuildTimePlaceholderOnly0000000000"
-                  }
-                ],
-                "services": {
-                  "appinvite_service": {
-                    "other_platform_oauth_client": []
-                  }
-                }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
-          }
-
-          if [ -n "$GOOGLE_SERVICES_CUSTOMER_JSON" ]; then
-            echo "$GOOGLE_SERVICES_CUSTOMER_JSON" | base64 --decode > KanchansCafeCustomer/app/google-services.json
-          else
-            echo "Warning: GOOGLE_SERVICES_CUSTOMER_JSON secret not set; generating placeholder for kanchans-cafe-2c0c4."
-            write_placeholder "KanchansCafeCustomer/app/google-services.json" "com.kanchanscafe.customer" "0000000000000001"
-          fi
-
-          if [ -n "$GOOGLE_SERVICES_ADMIN_JSON" ]; then
-            echo "$GOOGLE_SERVICES_ADMIN_JSON" | base64 --decode > KanchansCafeAdmin/app/google-services.json
-          else
-            echo "Warning: GOOGLE_SERVICES_ADMIN_JSON secret not set; generating placeholder for kanchans-cafe-2c0c4."
-            write_placeholder "KanchansCafeAdmin/app/google-services.json" "com.kanchanscafe.admin" "0000000000000002"
-          fi
+          grep -H "project_id" KanchansCafeCustomer/app/google-services.json KanchansCafeAdmin/app/google-services.json
 
       - name: Test and build Customer APK
         working-directory: KanchansCafeCustomer
@@ -122,6 +69,20 @@ jobs:
         run: |
           gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ../kanchans-cafe-admin-debug.apk
+
+      - name: Print APK SHA-1 and SHA-256 Fingerprints for Firebase Phone OTP
+        if: always()
+        shell: bash
+        run: |
+          echo "## APK Signing Fingerprints (Add to Firebase Console -> rajveer-7b7a2)" >> "$GITHUB_STEP_SUMMARY"
+          for APK in kanchans-cafe-customer-debug.apk kanchans-cafe-admin-debug.apk; do
+            if [ -f "$APK" ]; then
+              echo "### $APK" >> "$GITHUB_STEP_SUMMARY"
+              echo '```text' >> "$GITHUB_STEP_SUMMARY"
+              keytool -printcert -jarfile "$APK" \vert{} grep -E "SHA1:\vert{}SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Upload Customer Debug APK
         uses: actions/upload-artifact@v4
