@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Kanchans Admin</string>
+    <string name="admin_brand_header">KANCHANS CAFE • STAFF CONSOLE</string>
+    <string name="access_denied">Access Denied: Authorized Staff Only</string>
+</resources>

@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isActive == true &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'ADMIN';
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid == request.auth.uid &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+             (!('emailVerified' in data) || data.emailVerified is bool) &&
+             (!('phoneVerified' in data) || data.phoneVerified is bool) &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidProduct(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+             data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+             data.mrpPaise is int && data.mrpPaise >= 100 && data.mrpPaise <= 10000000 &&
+             data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 95 &&
+             data.finalPricePaise is int && data.finalPricePaise >= 100 && data.finalPricePaise <= data.mrpPaise &&
+             data.stock is int && data.stock >= 0 && data.stock <= 100000 &&
+             data.isVeg is bool &&
+             data.isPopular is bool &&
+             data.isAvailable is bool &&
+             data.isArchived is bool &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidCoupon(data) {
+      return data.code is string && data.code.size() >= 3 && data.code.size() <= 24 &&
+             data.type in ['PERCENT', 'FLAT'] &&
+             data.value is int && data.value > 0 &&
+             data.minOrderPaise is int && data.minOrderPaise >= 0 &&
+             data.maxDiscountPaise is int && data.maxDiscountPaise >= 0 &&
+             data.totalUsageLimit is int && data.totalUsageLimit >= 1 &&
+             data.usedCount is int && data.usedCount >= 0 &&
+             data.perUserLimit is int && data.perUserLimit >= 1 &&
+             data.isActive is bool &&
+             data.expiresAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 120 &&
+             data.merchantName is string && data.merchantName.size() >= 2 && data.merchantName.size() <= 100 &&
+             data.qrImageUrl is string && data.qrImageUrl.size() <= 1000 &&
+             data.isUpiEnabled is bool &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Staff / Admin registry (provisioned via Firebase Console or Admin SDK only)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Customer profiles
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidId(uid) &&
+                       incoming().keys().hasAll(['uid', 'fullName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'emailVerified', 'phoneVerified', 'fcmToken', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidId(uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'emailVerified', 'phoneVerified', 'fcmToken', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow delete: if false;
+
+      match /coupon_usage/{couponId} {
+        allow get, list: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+        allow create, update, delete: if false;
+      }
+    }
+
+    // Menu products: public read, admin-only write
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().isArchived == false || isAdmin());
+      allow list: if resource.data.isArchived == false || isAdmin();
+      allow create: if isAdmin() && isValidId(productId) && isValidProduct(incoming());
+      allow update: if isAdmin() && isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Coupons: active coupons readable by customers, all readable & editable by admins
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isAdmin() && isValidId(couponId) && isValidCoupon(incoming());
+      allow update: if isAdmin() && isValidId(couponId) && isValidCoupon(incoming());
+      allow delete: if isAdmin() && isValidId(couponId);
+    }
+
+    // UPI settings: public read for checkout QR, admin-only write
+    match /payment_settings/{docId} {
+      allow get, list: if docId == 'upi_config' || isAdmin();
+      allow create, update: if isAdmin() && docId == 'upi_config' && isValidPaymentSettings(incoming());
+      allow delete: if false;
+    }
+
+    // Orders: strictly created/mutated by Cloud Functions Admin SDK; readable only by owner or admin
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Payment logs: admin read-only, written exclusively by Cloud Functions webhook
+    match /payment_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kanchans Cafe",
+  "description": "Rajveer's Kanchans Cafe takeaway ordering and admin management ecosystem with Firebase backend and UPI checkout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

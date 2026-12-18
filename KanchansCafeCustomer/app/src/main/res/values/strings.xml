@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Kanchans Cafe</string>
+    <string name="brand_header">RAJVEER\'S KANCHANS CAFE • TAKEAWAY</string>
+    <string name="offer_banner">Flat 25% OFF • ₹0 Packaging Fee • ₹0 Platform Fee</string>
+    <string name="takeaway_only_badge">STRICTLY TAKEAWAY ONLY • UPI ONLY</string>
+    <string name="preview_mode_banner">Offline Menu Preview • Connect kanchans-cafe-2c0c4 for live orders</string>
+    <string name="checkout_title">UPI Takeaway Checkout</string>
+    <string name="pay_via_upi">Pay via UPI App</string>
+    <string name="orders_title">Live Takeaway Orders</string>
+    <string name="account_title">My Account</string>
+</resources>

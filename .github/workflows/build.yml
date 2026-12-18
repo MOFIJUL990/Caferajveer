@@ -1,0 +1,138 @@
+name: Build Customer & Admin Android APKs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Auto-extract latest zip archive if needed
+        shell: bash
+        run: |
+          if [ ! -d "KanchansCafeCustomer" ] || [ ! -d "KanchansCafeAdmin" ]; then
+            LATEST_ZIP=$(ls -1 *.zip 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_ZIP" ]; then
+              echo "Extracting $LATEST_ZIP..."
+              unzip -o "$LATEST_ZIP" -d .
+            else
+              echo "No zip archive found and project folders already checked."
+            fi
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK 35 via sdkmanager
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_ROOT" ]; then
+            SDK_ROOT="/usr/local/lib/android/sdk"
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f | head -n 1)
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Decode google-services.json secrets (with kanchans-cafe-2c0c4 fallback)
+        shell: bash
+        env:
+          GOOGLE_SERVICES_CUSTOMER_JSON: ${{ secrets.GOOGLE_SERVICES_CUSTOMER_JSON }}
+          GOOGLE_SERVICES_ADMIN_JSON: ${{ secrets.GOOGLE_SERVICES_ADMIN_JSON }}
+        run: |
+          write_placeholder() {
+            local target_file="$1"
+            local package_name="$2"
+            local app_id_suffix="$3"
+            cat > "$target_file" <<EOF
+          {
+            "project_info": {
+              "project_number": "100000000000",
+              "project_id": "kanchans-cafe-2c0c4",
+              "storage_bucket": "kanchans-cafe-2c0c4.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:100000000000:android:${app_id_suffix}",
+                  "android_client_info": {
+                    "package_name": "${package_name}"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyBuildTimePlaceholderOnly0000000000"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          }
+
+          if [ -n "$GOOGLE_SERVICES_CUSTOMER_JSON" ]; then
+            echo "$GOOGLE_SERVICES_CUSTOMER_JSON" | base64 --decode > KanchansCafeCustomer/app/google-services.json
+          else
+            echo "Warning: GOOGLE_SERVICES_CUSTOMER_JSON secret not set; generating placeholder for kanchans-cafe-2c0c4."
+            write_placeholder "KanchansCafeCustomer/app/google-services.json" "com.kanchanscafe.customer" "0000000000000001"
+          fi
+
+          if [ -n "$GOOGLE_SERVICES_ADMIN_JSON" ]; then
+            echo "$GOOGLE_SERVICES_ADMIN_JSON" | base64 --decode > KanchansCafeAdmin/app/google-services.json
+          else
+            echo "Warning: GOOGLE_SERVICES_ADMIN_JSON secret not set; generating placeholder for kanchans-cafe-2c0c4."
+            write_placeholder "KanchansCafeAdmin/app/google-services.json" "com.kanchanscafe.admin" "0000000000000002"
+          fi
+
+      - name: Test and build Customer APK
+        working-directory: KanchansCafeCustomer
+        run: |
+          gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../kanchans-cafe-customer-debug.apk
+
+      - name: Test and build Admin APK
+        working-directory: KanchansCafeAdmin
+        run: |
+          gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../kanchans-cafe-admin-debug.apk
+
+      - name: Upload Customer Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanchans-cafe-customer-debug.apk
+          path: kanchans-cafe-customer-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Admin Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanchans-cafe-admin-debug.apk
+          path: kanchans-cafe-admin-debug.apk
+          if-no-files-found: error
