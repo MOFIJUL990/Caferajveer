@@ -17,14 +17,17 @@ jobs:
       - name: Force-extract Firebase-ready zip
         shell: bash
         run: |
-          if [ -f "Caferajveer-firebase-ready.zip" ]; then
-            echo "Extracting Caferajveer-firebase-ready.zip..."
-            rm -rf KanchansCafeCustomer KanchansCafeAdmin KanchansCafeBackend app
-            unzip -o "Caferajveer-firebase-ready.zip" -d .
+          if [ -f "Caferajveer-firebase-ready (1).zip" ]; then
+            ZIP_FILE="Caferajveer-firebase-ready (1).zip"
+          elif [ -f "Caferajveer-firebase-ready.zip" ]; then
+            ZIP_FILE="Caferajveer-firebase-ready.zip"
           else
             echo "::error::Caferajveer-firebase-ready.zip repo root me nahi mili! Pehle upload karo."
             exit 1
           fi
+          echo "Extracting $ZIP_FILE..."
+          rm -rf KanchansCafeCustomer KanchansCafeAdmin KanchansCafeBackend app
+          unzip -o "$ZIP_FILE" -d .
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -75,11 +78,18 @@ jobs:
         shell: bash
         run: |
           echo "## APK Signing Fingerprints (Add to Firebase Console -> rajveer-7b7a2)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            echo "### Debug Keystore (SHA-1 & SHA-256)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           for APK in kanchans-cafe-customer-debug.apk kanchans-cafe-admin-debug.apk; do
-            if [ -f "$APK" ]; then
+            if [ -f "$APK" ] && [ -x "$APKSIGNER" ]; then
               echo "### $APK" >> "$GITHUB_STEP_SUMMARY"
               echo '```text' >> "$GITHUB_STEP_SUMMARY"
-              keytool -printcert -jarfile "$APK" \vert{} grep -E "SHA1:\vert{}SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+              "$APKSIGNER" verify --print-certs "$APK" \vert{} grep -E "SHA-256 digest:\vert{}SHA-1 digest:" >> "$GITHUB_STEP_SUMMARY" || true
               echo '```' >> "$GITHUB_STEP_SUMMARY"
             fi
           done
